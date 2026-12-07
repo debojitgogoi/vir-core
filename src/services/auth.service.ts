@@ -11,7 +11,7 @@ import {
 } from "../db/refreshTokens.repo";
 
 const ACCESS_TOKEN_TTL = "15m";
-const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 interface TokenPair {
   accessToken: string;
@@ -37,7 +37,7 @@ export async function login(
   password: string,
 ): Promise<TokenPair & { user: PublicUser }> {
   const user = await findUserByEmail(email);
-  if (!user) throw new AppError(401, "Invalid email or password");
+  if (!user || user.is_disabled) throw new AppError(401, "Invalid email or password");
 
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) throw new AppError(401, "Invalid email or password");
@@ -54,7 +54,7 @@ export async function refresh(refreshToken: string): Promise<TokenPair> {
   }
 
   const user = await findUserById(stored.user_id);
-  if (!user) throw new AppError(401, "Invalid or expired refresh token");
+  if (!user || user.is_disabled) throw new AppError(401, "Invalid or expired refresh token");
 
   await revokeRefreshToken(stored.id);
   return issueTokenPair(user.id, user.role);

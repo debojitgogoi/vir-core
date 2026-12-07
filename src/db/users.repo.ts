@@ -11,6 +11,7 @@ export interface UserRow {
   profile_completed: boolean;
   employee_id: string | null;
   designation: string | null;
+  is_disabled: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -108,7 +109,8 @@ export async function listUsers(filters: ListUsersFilters): Promise<UserRow[]> {
     clauses.push(`location = $${params.length}`);
   }
 
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  clauses.push("is_disabled = false");
+  const where = `WHERE ${clauses.join(" AND ")}`;
   const { rows } = await pool.query<UserRow>(
     `SELECT * FROM users ${where} ORDER BY created_at DESC`,
     params,
@@ -123,6 +125,7 @@ export interface UpdateUserInput {
   role?: Role;
   employeeId?: string | null;
   designation?: string | null;
+  isDisabled?: boolean;
 }
 
 export async function updateUser(id: string, patch: UpdateUserInput): Promise<UserRow | null> {
@@ -142,6 +145,7 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<Us
        employee_id = COALESCE($6, employee_id),
        designation = COALESCE($7, designation),
        profile_completed = $8,
+       is_disabled = COALESCE($9, is_disabled),
        updated_at = now()
      WHERE id = $1
      RETURNING *`,
@@ -154,7 +158,18 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<Us
       patch.employeeId ?? null,
       patch.designation ?? null,
       profileCompleted,
+      patch.isDisabled ?? null,
     ],
   );
   return rows[0];
+}
+
+export async function updatePasswordHash(id: string, passwordHash: string): Promise<UserRow | null> {
+  const { rows } = await pool.query<UserRow>(
+    `UPDATE users SET password_hash = $2, updated_at = now()
+      WHERE id = $1 AND is_disabled = false
+      RETURNING *`,
+    [id, passwordHash],
+  );
+  return rows[0] ?? null;
 }

@@ -34,3 +34,11 @@ export async function findRefreshTokenByHash(tokenHash: string): Promise<Refresh
 export async function revokeRefreshToken(id: string): Promise<void> {
   await pool.query("UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1", [id]);
 }
+
+export async function revokeAllForUser(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE refresh_tokens SET revoked_at = now()
+      WHERE user_id = $1 AND revoked_at IS NULL`,
+    [userId],
+  );
+}

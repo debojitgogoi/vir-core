@@ -99,6 +99,40 @@ usersRouter.get("/users/:id", async (req, res) => {
 
 /**
  * @openapi
+ * /users/{id}/password:
+ *   post:
+ *     tags: [Users]
+ *     summary: Set a user's password (SUPERUSER/ADMIN only)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [password]
+ *             properties:
+ *               password: { type: string }
+ *     responses:
+ *       200:
+ *         description: Password updated
+ *       400:
+ *         description: Password too short
+ *       404:
+ *         description: User not found
+ */
+usersRouter.post("/users/:id/password", async (req, res) => {
+  const password = (req.body ?? {}).password;
+  const user = await usersService.setPasswordByAdmin(req.params.id, password);
+  res.json(user);
+});
+
+/**
+ * @openapi
  * /users/{id}:
  *   patch:
  *     tags: [Users]
@@ -121,17 +155,18 @@ usersRouter.get("/users/:id", async (req, res) => {
  *               role: { type: string, enum: [SUPERUSER, MECHANIC, ESTIMATOR, ADMIN] }
  *               employeeId: { type: string }
  *               designation: { type: string }
+ *               is_disabled: { type: boolean }
  *     responses:
  *       200:
  *         description: Updated user
  *       403:
- *         description: Caller is not SUPERUSER/ADMIN
+ *         description: Caller is not SUPERUSER/ADMIN, or attempted to disable themselves
  *       404:
  *         description: User not found
  *       409:
  *         description: Email already in use by another user
  */
 usersRouter.patch("/users/:id", async (req, res) => {
-  const user = await usersService.updateUserByAdmin(req.params.id, req.body ?? {});
+  const user = await usersService.updateUserByAdmin(req.params.id, req.body ?? {}, req.user?.id);
   res.json(user);
 });

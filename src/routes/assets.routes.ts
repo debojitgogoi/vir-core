@@ -3,6 +3,7 @@ import { env } from "../config/env";
 import { AppError } from "../middleware/errors";
 import * as equipmentModelsService from "../services/equipmentModels.service";
 import * as mediaService from "../services/media.service";
+import * as mediaStorage from "../storage/mediaStorage";
 import { verifyGlbToken, verifyMediaToken } from "../utils/assetToken";
 
 export const assetsRouter = Router();
@@ -144,4 +145,73 @@ assetsRouter.get("/assets/media/:token", async (req, res) => {
     console.error("Failed to send media file:", err);
     res.status(500).json({ error: "Failed to read the media file" });
   });
+});
+
+/**
+ * @openapi
+ * /vir-drag/{token}/{filename}:
+ *   get:
+ *     tags: [Media]
+ *     summary: Stream a photograph as a named JPEG (Copy Images drag)
+ *     description: >
+ *       Same token credential as /assets/media/{token}, but the bytes are always
+ *       a 200 — never a 302 to S3. The last path segment is the display name
+ *       Chrome uses when a native <img> is dragged into another origin. The
+ *       filename does not select a different object.
+ *     parameters:
+ *       - in: path
+ *         name: token
+ *         required: true
+ *         schema: { type: string }
+ *       - in: path
+ *         name: filename
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: The image bytes with Content-Disposition filename
+ *       401:
+ *         description: Token is invalid, expired, or was minted for another purpose
+ *       404:
+ *         description: The asset the token points at no longer exists
+ *       410:
+ *         description: The asset row exists but its file is gone from storage
+ */
+assetsRouter.get("/vir-drag/:token/:filename", async (req, res) => {
+  const payload = verifyMediaToken(req.params.token);
+  if (!payload) throw new AppError(401, "Invalid or expired download token");
+
+  const { row } = await mediaService.resolveMediaForDownload(payload.mid);
+  const disposition = mediaStorage.inlineDisposition(req.params.filename, row.content_type);
+  const headers = {
+    "Content-Disposition": disposition,
+    ETag: `"${row.checksum_sha256}"`,
+    "Cache-Control": `private, max-age=${env.mediaUrlTtlSeconds}`,
+  };
+
+  res.type(row.content_type);
+
+  const source = await mediaStorage.openRead(row.storage_key);
+  if (source.kind === "file") {
+    res.sendFile(source.absolutePath, { headers }, (err) => {
+      if (!err) return;
+      if (res.headersSent || res.destroyed) return;
+      console.error("Failed to send media file:", err);
+      res.status(500).json({ error: "Failed to read the media file" });
+    });
+    return;
+  }
+
+  for (const [name, value] of Object.entries(headers)) {
+    res.setHeader(name, value);
+  }
+  source.stream.on("error", (err) => {
+    if (res.headersSent || res.destroyed) {
+      res.destroy();
+      return;
+    }
+    console.error("Failed to stream media from S3:", err);
+    res.status(500).json({ error: "Failed to read the media file" });
+  });
+  source.stream.pipe(res);
 });

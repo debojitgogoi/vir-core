@@ -16,6 +16,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import type { Readable } from "node:stream";
 import { env } from "../config/env";
 import * as s3 from "./s3Client";
 
@@ -38,6 +39,11 @@ export interface StoredMedia {
 export type DownloadTarget =
   | { kind: "file"; absolutePath: string }
   | { kind: "url"; url: string };
+
+/** Bytes for a 200 response: disk sendFile, or an S3 GetObject stream. */
+export type ReadTarget =
+  | { kind: "file"; absolutePath: string }
+  | { kind: "stream"; stream: Readable };
 
 function storageRoot(): string {
   return path.resolve(process.cwd(), env.storageRoot);
@@ -181,4 +187,30 @@ export async function resolveDownload(
       responseContentDisposition: "inline",
     }),
   };
+}
+
+/**
+ * Open photograph bytes for a same-origin 200. Does not 302: Chrome names a
+ * dragged <img> from Content-Disposition then the last path segment, and a
+ * redirect to a hashed S3 key becomes the filename `download`.
+ */
+export async function openRead(storageKey: string): Promise<ReadTarget> {
+  if (!s3.isS3Enabled()) {
+    return { kind: "file", absolutePath: resolvePath(storageKey) };
+  }
+  return { kind: "stream", stream: await s3.getObjectStream(storageKey) };
+}
+
+const MEDIA_FILENAME_EXT = /\.(jpe?g|png|webp)$/i;
+
+/**
+ * Echo a caller-supplied name as Content-Disposition. Must not break out of
+ * the header. Append a type-matching extension when the client omitted one.
+ */
+export function inlineDisposition(requested: string, contentType: string): string {
+  const ext = EXTENSION_BY_CONTENT_TYPE[contentType] ?? ".jpg";
+  let name = requested.replace(/["\r\n]/g, "").replace(/[/\\]+/g, "-").trim();
+  if (!name) name = `photo${ext}`;
+  else if (!MEDIA_FILENAME_EXT.test(name)) name = `${name}${ext}`;
+  return `inline; filename="${name}"`;
 }

@@ -8,8 +8,10 @@ import {
   listUsers,
   PublicUser,
   toPublicUser,
+  updatePasswordHash,
   updateUser,
 } from "../db/users.repo";
+import { revokeAllForUser } from "../db/refreshTokens.repo";
 
 function assertValidRole(role: unknown): asserts role is Role {
   if (typeof role !== "string" || !ROLES.includes(role as Role)) {
@@ -63,7 +65,7 @@ export async function listAllUsers(filters: {
 
 export async function getUserById(id: string): Promise<PublicUser> {
   const user = await findUserById(id);
-  if (!user) throw new AppError(404, "User not found");
+  if (!user || user.is_disabled) throw new AppError(404, "User not found");
   return toPublicUser(user);
 }
 
@@ -85,13 +87,22 @@ export interface AdminUpdateRequest {
   role?: string;
   employeeId?: string;
   designation?: string;
+  is_disabled?: boolean;
 }
 
 export async function updateUserByAdmin(
   id: string,
   patch: AdminUpdateRequest,
+  actorId?: string,
 ): Promise<PublicUser> {
   if (patch.role !== undefined) assertValidRole(patch.role);
+
+  if (patch.is_disabled === true && actorId && actorId === id) {
+    throw new AppError(403, "You cannot delete your own account");
+  }
+
+  const current = await findUserById(id);
+  if (!current || current.is_disabled) throw new AppError(404, "User not found");
 
   if (patch.email) {
     const existing = await findUserByEmail(patch.email);
@@ -107,7 +118,20 @@ export async function updateUserByAdmin(
     role: patch.role as Role | undefined,
     employeeId: patch.employeeId,
     designation: patch.designation,
+    isDisabled: patch.is_disabled,
   });
   if (!updated) throw new AppError(404, "User not found");
+  if (patch.is_disabled === true) await revokeAllForUser(id);
+  return toPublicUser(updated);
+}
+
+export async function setPasswordByAdmin(id: string, password: string): Promise<PublicUser> {
+  if (!password || password.length < 8) {
+    throw new AppError(400, "password must be at least 8 characters");
+  }
+  const passwordHash = await bcrypt.hash(password, 10);
+  const updated = await updatePasswordHash(id, passwordHash);
+  if (!updated) throw new AppError(404, "User not found");
+  await revokeAllForUser(id);
   return toPublicUser(updated);
 }

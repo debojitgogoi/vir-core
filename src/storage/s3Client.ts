@@ -10,6 +10,7 @@
  * locally. No key is ever read from a variable, so none can leak into a log.
  */
 
+import { Readable } from "node:stream";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -119,6 +120,20 @@ export interface PresignGetOptions {
  * never be cached beyond `ttlSeconds` — see the no-store header on the
  * redirect that issues these.
  */
+/**
+ * Stream object bytes through this process. Used when a client must receive a
+ * 200 (named path + Content-Disposition) rather than a 302 to a presigned GET.
+ */
+export async function getObjectStream(key: string): Promise<Readable> {
+  const out = await s3().send(
+    new GetObjectCommand({ Bucket: bucketName(), Key: key }),
+  );
+  if (!out.Body) {
+    throw new Error(`S3 GetObject returned no body for ${key}`);
+  }
+  return out.Body as Readable;
+}
+
 export async function presignGet(
   key: string,
   opts: PresignGetOptions,

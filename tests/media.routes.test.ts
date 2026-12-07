@@ -328,3 +328,54 @@ test("a member of another depot cannot mint a download URL for this depot's medi
     "a signed URL needs no further credential to redeem, so minting one must be scoped",
   );
 });
+
+test("vir-drag streams named bytes as 200 with no redirect", async () => {
+  const { depotId, auth } = await scenario();
+  const bytes = photo();
+  const mediaId = await uploaded(depotId, auth, bytes);
+  const signed = signMediaToken(mediaId, "00000000-0000-0000-0000-000000000000");
+
+  const res = await request(app).get(
+    `/vir-drag/${signed.token}/${encodeURIComponent("KAC - Gladhand.jpg")}`,
+  );
+
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers["content-type"]), /image\/jpeg/);
+  assert.equal(res.headers["content-disposition"], 'inline; filename="KAC - Gladhand.jpg"');
+  assert.equal(res.headers.location, undefined);
+  assert.deepEqual(res.body, bytes);
+});
+
+test("vir-drag filename does not select a different asset", async () => {
+  const { depotId, auth } = await scenario();
+  const bytesA = photo();
+  const bytesB = photo();
+  const idA = await uploaded(depotId, auth, bytesA);
+  await uploaded(depotId, auth, bytesB);
+  const signed = signMediaToken(idA, "00000000-0000-0000-0000-000000000000");
+
+  const res = await request(app).get(`/vir-drag/${signed.token}/other-photo.jpg`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, bytesA);
+});
+
+test("vir-drag with a GLB token is 401", async () => {
+  const { depotId, auth } = await scenario();
+  const mediaId = await uploaded(depotId, auth);
+  const wrongToken = signGlbToken(mediaId, "00000000-0000-0000-0000-000000000000");
+
+  const res = await request(app).get(`/vir-drag/${wrongToken.token}/shot.jpg`);
+  assert.equal(res.status, 401);
+});
+
+test("vir-drag whose asset has lost its bytes is 410", async () => {
+  const { depotId, auth } = await scenario();
+  const bytes = photo();
+  const mediaId = await uploaded(depotId, auth, bytes);
+  const key = `media/${storage.sha256(bytes).slice(0, 2)}/${storage.sha256(bytes)}.jpg`;
+  await fs.rm(storage.resolvePath(key));
+
+  const signed = signMediaToken(mediaId, "00000000-0000-0000-0000-000000000000");
+  const res = await request(app).get(`/vir-drag/${signed.token}/shot.jpg`);
+  assert.equal(res.status, 410);
+});

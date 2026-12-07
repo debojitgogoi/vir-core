@@ -157,3 +157,24 @@ test("production refuses to boot without a bucket", () => {
   // photograph to files the next deploy deletes.
   assert.throws(() => resolveAssetsBucket({}, true), /ASSETS_S3_BUCKET/);
 });
+
+test("inlineDisposition echoes a JPEG name Chrome can use for a drag", () => {
+  assert.equal(
+    mediaStorage.inlineDisposition("KAC - Gladhand.jpg", "image/jpeg"),
+    'inline; filename="KAC - Gladhand.jpg"',
+  );
+});
+
+test("inlineDisposition appends an extension when the path has none", () => {
+  assert.equal(
+    mediaStorage.inlineDisposition("Gladhand", "image/jpeg"),
+    'inline; filename="Gladhand.jpg"',
+  );
+});
+
+test("inlineDisposition cannot break out of the Content-Disposition header", () => {
+  assert.equal(
+    mediaStorage.inlineDisposition('ev"il\r\nX-Injected: 1.jpg', "image/jpeg"),
+    'inline; filename="evilX-Injected: 1.jpg"',
+  );
+});
